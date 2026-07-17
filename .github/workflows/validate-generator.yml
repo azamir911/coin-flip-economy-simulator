@@ -1,0 +1,56 @@
+name: Validate generator changes
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event.pull_request.head.ref == 'agent/audit-coin-flip-simulator'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out pull request branch
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test ./... -count=1
+
+      - name: Run race detector
+        run: go test -race ./... -count=1
+
+      - name: Generate and process 10,000 players
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/generate-players \
+            --count 10000 \
+            --seed 12345 \
+            --churn-rate 0.05 \
+            --output "$tmpdir/players.csv"
+          test "$(wc -l < "$tmpdir/players.csv")" -eq 10001
+
+          go run ./cmd/simulator \
+            --input "$tmpdir/players.csv" \
+            --config examples/config.csv \
+            --output "$tmpdir/results.csv" \
+            --threshold 1500 \
+            --seed 12345 \
+            --workers 4
+          test -s "$tmpdir/results.csv"
