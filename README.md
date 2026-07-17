@@ -13,6 +13,7 @@ The simulator supports both reproducible Monte Carlo execution and closed-form a
 - Streaming CSV input without loading the full player population into memory
 - Deterministic simulation through explicit RNG seeds
 - Parallel worker mode with stable per-player random streams
+- Deterministic synthetic dataset generator for load and throughput testing
 - Optional churn probability adjustment with safe clamping to `[0, 1]`
 - Aggregated CSV output, property tests, race-tested concurrency, and benchmarks
 
@@ -46,6 +47,40 @@ Build a binary:
 ```bash
 go build -o simulator ./cmd/simulator
 ```
+
+## Generate synthetic players
+
+Create a reproducible dataset for load testing without committing large fixtures:
+
+```bash
+go run ./cmd/generate-players \
+  --count 100000 \
+  --seed 12345 \
+  --churn-rate 0.05 \
+  --output generated_players.csv
+```
+
+The generator writes rows incrementally, so the number of players is not constrained by application memory. Player identifiers use the `player_########` format and all generated values are synthetic.
+
+| Flag | Default | Purpose |
+|---|---:|---|
+| `--count` | `10000` | Number of players to generate |
+| `--seed` | `12345` | Deterministic generator seed |
+| `--churn-rate` | `0.05` | Fraction of players marked as about to churn |
+| `--output` | `generated_players.csv` | Generated CSV path |
+
+Run the simulator against the generated population:
+
+```bash
+go run ./cmd/simulator \
+  --input generated_players.csv \
+  --config examples/config.csv \
+  --output generated_results.csv \
+  --seed 12345 \
+  --workers 4
+```
+
+Generated CSV files are ignored by Git through the `output_results.csv` convention and should be treated as disposable test data.
 
 ## Execution model
 
@@ -96,7 +131,7 @@ Probabilities may be decimals in `[0, 1]` or percentages such as `60%`. A legacy
 
 All files under `examples/` contain synthetic demonstration data.
 
-## CLI flags
+## Simulator CLI flags
 
 | Flag | Default | Purpose |
 |---|---|---|
@@ -112,7 +147,8 @@ All files under `examples/` contain synthetic demonstration data.
 ## Project structure
 
 ```text
-cmd/simulator             CLI entry point
+cmd/generate-players      Synthetic population generator
+cmd/simulator             Simulator CLI entry point
 internal/aggregation      Counters, merges, and threshold calculations
 internal/config           Configuration parsing and validation
 internal/domain           Domain types and invariants
@@ -120,7 +156,7 @@ internal/input            Streaming player CSV reader
 internal/output           Aggregated CSV writer
 internal/run              Pipeline orchestration and worker coordination
 internal/simulation       Monte Carlo engine and analytical distribution
-examples                  Synthetic input and configuration files
+examples                  Small synthetic input and configuration files
 ```
 
 ## Quality checks
@@ -131,4 +167,4 @@ go test -race ./...
 go test -bench=. -benchmem ./internal/simulation
 ```
 
-The interaction hot path reuses scratch storage and is covered by deterministic tests, analytical property tests, concurrency validation, and end-to-end CLI tests.
+The interaction hot path reuses scratch storage and is covered by deterministic tests, analytical property tests, concurrency validation, generator tests, and end-to-end CLI tests.
