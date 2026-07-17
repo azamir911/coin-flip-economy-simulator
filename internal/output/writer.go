@@ -7,7 +7,7 @@ import (
 	"io"
 	"strconv"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 // WriteAggregates writes one header row and one data row.

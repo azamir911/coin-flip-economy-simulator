@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 // Load reads two-column CSV. Canonical one-based format uses headers Input and Value (case-insensitive,

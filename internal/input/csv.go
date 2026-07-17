@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 // Column indices resolved from header.
