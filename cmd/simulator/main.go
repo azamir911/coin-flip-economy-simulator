@@ -7,7 +7,7 @@ import (
 	"os"
 	"strconv"
 
-	"coinflip-sim/internal/run"
+	"coin-flip-economy-simulator/internal/run"
 )
 
 type optionalSeed struct {
@@ -34,8 +34,8 @@ func (o *optionalSeed) Set(s string) error {
 
 func main() {
 	fs := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
-	inputPath := fs.String("input", "input_table.csv", "path to players CSV")
-	configPath := fs.String("config", "config_table.csv", "path to config key/value CSV")
+	inputPath := fs.String("input", "examples/players.csv", "path to players CSV")
+	configPath := fs.String("config", "examples/config.csv", "path to config key/value CSV")
 	outputPath := fs.String("output", "output_results.csv", "path to write aggregated CSV")
 	threshold := fs.Float64("threshold", 0, "player-level total points threshold for counting players_above_threshold")
 	churnMult := fs.Float64("churn-multiplier", 1.3, "multiplier applied to success probabilities when about_to_churn is true")

@@ -4,7 +4,7 @@ package aggregation
 import (
 	"math"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 // NewBuckets allocates success count buckets for outcomes 0..maxSuccesses inclusive.

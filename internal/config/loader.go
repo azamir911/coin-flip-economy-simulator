@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"strings"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
-// Load reads two-column CSV. Canonical assignment format uses headers Input and Value (case-insensitive,
+// Load reads two-column CSV. Canonical one-based format uses headers Input and Value (case-insensitive,
 // whitespace-tolerant). Legacy headers key,value are still accepted.
 //
-// Assignment keys are 1-based in the file (p_success_1 … p_success_N, points_success_1 … points_success_N).
+// One-based keys are 1-based in the file (p_success_1 … p_success_N, points_success_1 … points_success_N).
 // They are mapped to the internal 0-based slices PSuccess[i] / Points[i] for engine depth i (flip index i).
 func Load(r io.Reader) (domain.SimulationConfig, error) {
 	cr := csv.NewReader(r)
@@ -32,7 +32,7 @@ func Load(r io.Reader) (domain.SimulationConfig, error) {
 	kv := make(map[string]string)
 	firstRow := make(map[string]int)
 
-	rowNum := 2 // 1-based line number after header (for reviewer-facing errors)
+	rowNum := 2 // 1-based line number after header (for user-facing errors)
 	for {
 		rec, err := cr.Read()
 		if err == io.EOF {
@@ -71,9 +71,9 @@ func Load(r io.Reader) (domain.SimulationConfig, error) {
 		return domain.SimulationConfig{}, fmt.Errorf("max_successes must be a positive integer (got %q)", maxStr)
 	}
 
-	assignment := isAssignmentStyle(kv)
+	oneBased := usesOneBasedKeys(kv)
 	var ps, pt []float64
-	if assignment {
+	if oneBased {
 		ps = make([]float64, maxN)
 		pt = make([]float64, maxN)
 		for j := 1; j <= maxN; j++ {
@@ -82,10 +82,10 @@ func Load(r io.Reader) (domain.SimulationConfig, error) {
 			pStr, okp := kv[pKey]
 			ptStr, okpt := kv[ptKey]
 			if !okp {
-				return domain.SimulationConfig{}, fmt.Errorf("config CSV: missing required key %s (need p_success_1..p_success_%d for assignment format)", pKey, maxN)
+				return domain.SimulationConfig{}, fmt.Errorf("config CSV: missing required key %s (need p_success_1..p_success_%d for one-based format)", pKey, maxN)
 			}
 			if !okpt {
-				return domain.SimulationConfig{}, fmt.Errorf("config CSV: missing required key %s (need points_success_1..points_success_%d for assignment format)", ptKey, maxN)
+				return domain.SimulationConfig{}, fmt.Errorf("config CSV: missing required key %s (need points_success_1..points_success_%d for one-based format)", ptKey, maxN)
 			}
 			p, err := parseProbability(pStr, pKey)
 			if err != nil {
@@ -132,9 +132,9 @@ func Load(r io.Reader) (domain.SimulationConfig, error) {
 	return cfg, nil
 }
 
-// isAssignmentStyle prefers the assignment format when points_success_* is used; otherwise legacy if
-// p_success_0 or points_0 appears; else default to assignment (1-based keys without legacy anchors).
-func isAssignmentStyle(kv map[string]string) bool {
+// usesOneBasedKeys prefers the one-based format when points_success_* is used; otherwise legacy if
+// p_success_0 or points_0 appears; else default to one-based keys (1-based keys without legacy anchors).
+func usesOneBasedKeys(kv map[string]string) bool {
 	if _, ok := kv["points_success_1"]; ok {
 		return true
 	}

@@ -10,7 +10,7 @@ import (
 )
 
 // TestRun_Simulation_SmallEndToEndDeterministic exercises the full pipeline (config + input + run + output)
-// with temp files, fixed seed, and workers=1 so totals are stable for submission review.
+// with temp files, fixed seed, and workers=1 so totals are stable for regression testing.
 func TestRun_Simulation_SmallEndToEndDeterministic(t *testing.T) {
 	t.Parallel()
 

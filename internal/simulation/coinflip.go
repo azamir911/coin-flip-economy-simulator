@@ -3,7 +3,7 @@ package simulation
 import (
 	"math/rand/v2"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 // InteractionOutcome is the result of one interaction: how many sequential successes before first failure,
