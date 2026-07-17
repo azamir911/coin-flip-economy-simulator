@@ -1,0 +1,145 @@
+name: Prepare public release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prepare-release-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  normalize-and-validate:
+    if: github.event.pull_request.head.ref == 'agent/audit-coin-flip-simulator'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Normalize public package names and terminology
+        shell: bash
+        run: |
+          set -euo pipefail
+          python <<'PY'
+          from pathlib import Path
+
+          for path in Path('.').rglob('*.go'):
+              text = path.read_text()
+              text = text.replace('"coinflip-sim/', '"coin-flip-economy-simulator/')
+              path.write_text(text)
+
+          go_mod = Path('go.mod')
+          go_mod.write_text(go_mod.read_text().replace('module coinflip-sim', 'module coin-flip-economy-simulator'))
+
+          main = Path('cmd/simulator/main.go')
+          text = main.read_text()
+          text = text.replace('"input_table.csv"', '"examples/players.csv"')
+          text = text.replace('"config_table.csv"', '"examples/config.csv"')
+          main.write_text(text)
+
+          loader = Path('internal/config/loader.go')
+          text = loader.read_text()
+          replacements = {
+              'Canonical assignment format': 'Canonical one-based format',
+              'Assignment keys': 'One-based keys',
+              'reviewer-facing errors': 'user-facing errors',
+              'assignment := isAssignmentStyle(kv)': 'oneBased := usesOneBasedKeys(kv)',
+              'if assignment {': 'if oneBased {',
+              'assignment format': 'one-based format',
+              'isAssignmentStyle': 'usesOneBasedKeys',
+              'default to assignment': 'default to one-based keys',
+          }
+          for old, new in replacements.items():
+              text = text.replace(old, new)
+          loader.write_text(text)
+
+          tests = Path('internal/config/loader_test.go')
+          text = tests.read_text()
+          text = text.replace('AssignmentFixtureThreeStagesExact', 'CanonicalFixtureThreeStagesExact')
+          text = text.replace('AssignmentCanonicalHeader', 'CanonicalHeader')
+          text = text.replace('assignment-provided CSV shape', 'canonical one-based CSV shape')
+          tests.write_text(text)
+
+          e2e = Path('internal/run/e2e_test.go')
+          e2e.write_text(e2e.read_text().replace('submission review', 'regression testing'))
+          PY
+
+          find . -name '*.go' -type f -print0 | xargs -0 gofmt -w
+          rm -f .github/workflows/prepare-release.yml
+
+      - name: Verify release tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e input_table.csv
+          test ! -e config_table.csv
+          test -s examples/players.csv
+          test -s examples/config.csv
+          test ! -e .github/workflows/portfolio-audit.yml
+          test ! -e .github/workflows/prepare-release.yml
+          if git grep -I -n -i -E 'scopely|assignment|assessment|take[- ]?home|candidate|submission review|coinflip-sim' -- .; then
+            exit 1
+          fi
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test ./... -count=1
+
+      - name: Run race detector
+        run: go test -race ./... -count=1
+
+      - name: Run deterministic simulation
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/simulator \
+            --input examples/players.csv \
+            --config examples/config.csv \
+            --output "$tmpdir/simulation.csv" \
+            --threshold 1500 \
+            --seed 12345
+          test -s "$tmpdir/simulation.csv"
+
+      - name: Run analytical calculation
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/simulator \
+            --input examples/players.csv \
+            --config examples/config.csv \
+            --output "$tmpdir/analytical.csv" \
+            --threshold 1500 \
+            --analytical
+          test -s "$tmpdir/analytical.csv"
+
+      - name: Commit normalized release tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'Release tree is already normalized.'
+            exit 0
+          fi
+          git commit -m 'Prepare coin-flip simulator for public release'
+          git push
