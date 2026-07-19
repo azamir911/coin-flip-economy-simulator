@@ -25,27 +25,27 @@ jobs:
           python3 -m pip install --user git-filter-repo
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Rewrite and verify history
+      - name: Capture source invariants
         shell: bash
         run: |
           set -euo pipefail
-
           git fetch origin main --force
           git checkout -B rewrite origin/main
+          mkdir -p .rewrite-state
 
-          original_count=$(git rev-list rewrite --count)
-          original_tree=$(git rev-parse 'rewrite^{tree}')
-          original_input=$(git rev-parse 'rewrite:input_table.csv')
-          original_config=$(git rev-parse 'rewrite:config_table.csv')
+          git rev-list rewrite --count > .rewrite-state/original-count
+          git rev-parse 'rewrite^{tree}' > .rewrite-state/original-tree
+          git rev-parse 'rewrite:input_table.csv' > .rewrite-state/original-input
+          git rev-parse 'rewrite:config_table.csv' > .rewrite-state/original-config
 
           git log rewrite --reverse \
             --format='%an%x09%ae%x09%aI%x09%cn%x09%ce%x09%cI' \
-            > /tmp/original-metadata.tsv
+            > .rewrite-state/original-metadata.tsv
           git rev-list --reverse --parents rewrite \
             | awk '{ print NF - 1 }' \
-            > /tmp/original-parent-counts.txt
+            > .rewrite-state/original-parent-counts.txt
 
-          cat > /tmp/replacements.txt <<'EOF'
+          cat > .rewrite-state/replacements.txt <<'EOF'
           Canonical assignment format==>Canonical one-based format
           Assignment keys==>One-based keys
           reviewer-facing errors==>user-facing errors
@@ -60,9 +60,9 @@ jobs:
           assignment-provided CSV shape==>canonical one-based CSV shape
           submission review==>regression testing
           EOF
-          sed -i 's/^          //' /tmp/replacements.txt
+          sed -i 's/^          //' .rewrite-state/replacements.txt
 
-          cat > /tmp/message-callback.py <<'PY'
+          cat > .rewrite-state/message-callback.py <<'PY'
           messages = {
               '2374544f7970ad4d95fd58b375b1994743af89e4': 'Implement coin-flip economy simulator',
               'cf8c1e9e529c47cfd8ea92cae31507785cb6af2a': 'Ignore packaged release archives',
@@ -97,8 +97,17 @@ jobs:
           if original in messages:
               commit.message = (messages[original] + '\n').encode()
           PY
-          sed -i 's/^          //' /tmp/message-callback.py
+          sed -i 's/^          //' .rewrite-state/message-callback.py
 
+          echo "source_count=$(cat .rewrite-state/original-count)"
+          echo "source_tree=$(cat .rewrite-state/original-tree)"
+          echo "input_table_sha=$(cat .rewrite-state/original-input)"
+          echo "config_table_sha=$(cat .rewrite-state/original-config)"
+
+      - name: Rewrite history
+        shell: bash
+        run: |
+          set -euo pipefail
           git filter-repo --force \
             --refs refs/heads/rewrite \
             --path Scopely_Avishay_Zamir.zip \
@@ -107,43 +116,65 @@ jobs:
             --path .github/workflows/validate-generator.yml \
             --path .github/workflows/restore-original-data.yml \
             --invert-paths \
-            --replace-text /tmp/replacements.txt \
-            --commit-callback "$(cat /tmp/message-callback.py)" \
+            --replace-text .rewrite-state/replacements.txt \
+            --commit-callback "$(cat .rewrite-state/message-callback.py)" \
             --prune-empty never \
             --prune-degenerate never
+          echo "output_sha=$(git rev-parse rewrite)"
 
-          rewritten_count=$(git rev-list rewrite --count)
-          rewritten_tree=$(git rev-parse 'rewrite^{tree}')
-          rewritten_input=$(git rev-parse 'rewrite:input_table.csv')
-          rewritten_config=$(git rev-parse 'rewrite:config_table.csv')
+      - name: Verify structural invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-list rewrite --count > .rewrite-state/rewritten-count
+          git rev-parse 'rewrite^{tree}' > .rewrite-state/rewritten-tree
+          git rev-parse 'rewrite:input_table.csv' > .rewrite-state/rewritten-input
+          git rev-parse 'rewrite:config_table.csv' > .rewrite-state/rewritten-config
 
-          test "$rewritten_count" = "$original_count"
-          test "$rewritten_tree" = "$original_tree"
-          test "$rewritten_input" = "$original_input"
-          test "$rewritten_config" = "$original_config"
+          diff -u .rewrite-state/original-count .rewrite-state/rewritten-count
+          diff -u .rewrite-state/original-tree .rewrite-state/rewritten-tree
+          diff -u .rewrite-state/original-input .rewrite-state/rewritten-input
+          diff -u .rewrite-state/original-config .rewrite-state/rewritten-config
 
           git log rewrite --reverse \
             --format='%an%x09%ae%x09%aI%x09%cn%x09%ce%x09%cI' \
-            > /tmp/rewritten-metadata.tsv
+            > .rewrite-state/rewritten-metadata.tsv
           git rev-list --reverse --parents rewrite \
             | awk '{ print NF - 1 }' \
-            > /tmp/rewritten-parent-counts.txt
+            > .rewrite-state/rewritten-parent-counts.txt
 
-          diff -u /tmp/original-metadata.tsv /tmp/rewritten-metadata.tsv
-          diff -u /tmp/original-parent-counts.txt /tmp/rewritten-parent-counts.txt
+          diff -u .rewrite-state/original-metadata.tsv .rewrite-state/rewritten-metadata.tsv
+          diff -u .rewrite-state/original-parent-counts.txt .rewrite-state/rewritten-parent-counts.txt
 
+      - name: Verify history hygiene
+        shell: bash
+        run: |
+          set -euo pipefail
           forbidden='scopely|assignment|take[- ]?home|home[- ]?assessment|submission|reviewer|coding challenge'
 
-          test -z "$(git log rewrite --regexp-ignore-case --extended-regexp --grep="$forbidden" --format='%H %s')"
-          test -z "$(git rev-list rewrite --objects | grep -Ei 'Scopely_Avishay_Zamir\.zip|portfolio-audit\.yml|prepare-release\.yml|validate-generator\.yml|restore-original-data\.yml' || true)"
+          message_matches=$(git log rewrite --regexp-ignore-case --extended-regexp --grep="$forbidden" --format='%H %s' || true)
+          if [[ -n "$message_matches" ]]; then
+            echo "$message_matches"
+            exit 1
+          fi
+
+          path_matches=$(git rev-list rewrite --objects | grep -Ei 'Scopely_Avishay_Zamir\.zip|portfolio-audit\.yml|prepare-release\.yml|validate-generator\.yml|restore-original-data\.yml' || true)
+          if [[ -n "$path_matches" ]]; then
+            echo "$path_matches"
+            exit 1
+          fi
 
           while read -r commit; do
-            if git grep -I -n -E -i "$forbidden" "$commit" -- . >/tmp/forbidden.txt 2>/dev/null; then
-              cat /tmp/forbidden.txt
+            if git grep -I -n -E -i "$forbidden" "$commit" -- . > .rewrite-state/forbidden.txt 2>/dev/null; then
+              cat .rewrite-state/forbidden.txt
               exit 1
             fi
           done < <(git rev-list rewrite)
 
+      - name: Validate current project
+        shell: bash
+        run: |
+          set -euo pipefail
           test "$(head -n 1 input_table.csv)" = 'user_id,rolls_sink,avg_multiplier,about_to_churn'
           test "$(head -n 1 config_table.csv)" = 'Input,Value'
           test "$(head -n 1 go.mod)" = 'module coin-flip-economy-simulator'
@@ -180,13 +211,21 @@ jobs:
             --workers 4
           test -s "$tmpdir/generated-results.csv"
 
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+      - name: Publish verified output branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          if git remote get-url origin >/dev/null 2>&1; then
+            git remote set-url origin "$remote_url"
+          else
+            git remote add origin "$remote_url"
+          fi
+
           git push origin +refs/heads/rewrite:refs/heads/agent/public-history-clean
 
-          echo "original_count=$original_count"
-          echo "rewritten_count=$rewritten_count"
-          echo "original_tree=$original_tree"
-          echo "rewritten_tree=$rewritten_tree"
-          echo "input_table_sha=$rewritten_input"
-          echo "config_table_sha=$rewritten_config"
+          echo "commit_count=$(cat .rewrite-state/rewritten-count)"
+          echo "tree=$(cat .rewrite-state/rewritten-tree)"
+          echo "input_table_sha=$(cat .rewrite-state/rewritten-input)"
+          echo "config_table_sha=$(cat .rewrite-state/rewritten-config)"
           echo "output_sha=$(git rev-parse rewrite)"
