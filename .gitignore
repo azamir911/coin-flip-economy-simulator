@@ -1,6 +1,7 @@
 /simulator
 /bin/
-output_results.csv
+/generated_*.csv
+/*_results.csv
 *.test
 .DS_Store
 *.zip

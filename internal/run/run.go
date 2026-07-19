@@ -12,12 +12,12 @@ import (
 
 	mrand "math/rand/v2"
 
-	"coinflip-sim/internal/aggregation"
-	"coinflip-sim/internal/config"
-	"coinflip-sim/internal/domain"
-	"coinflip-sim/internal/input"
-	"coinflip-sim/internal/output"
-	"coinflip-sim/internal/simulation"
+	"coin-flip-economy-simulator/internal/aggregation"
+	"coin-flip-economy-simulator/internal/config"
+	"coin-flip-economy-simulator/internal/domain"
+	"coin-flip-economy-simulator/internal/input"
+	"coin-flip-economy-simulator/internal/output"
+	"coin-flip-economy-simulator/internal/simulation"
 )
 
 // Run executes the pipeline for the given options.

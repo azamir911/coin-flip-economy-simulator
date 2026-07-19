@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestLoad_AssignmentFixtureThreeStagesExact locks the assignment-provided CSV shape and 1-based → slice mapping.
-func TestLoad_AssignmentFixtureThreeStagesExact(t *testing.T) {
+// TestLoad_CanonicalFixtureThreeStagesExact locks the canonical one-based CSV shape and 1-based → slice mapping.
+func TestLoad_CanonicalFixtureThreeStagesExact(t *testing.T) {
 	t.Parallel()
 	raw := `Input,Value
 max_successes,3
@@ -36,7 +36,7 @@ points_success_3,3
 	}
 }
 
-func TestLoad_AssignmentCanonicalHeader_PercentProbabilities(t *testing.T) {
+func TestLoad_CanonicalHeader_PercentProbabilities(t *testing.T) {
 	raw := `Input,Value
 max_successes,2
 p_success_1,60%

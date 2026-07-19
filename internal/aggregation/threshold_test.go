@@ -3,7 +3,7 @@ package aggregation
 import (
 	"testing"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 // Verifies product policy: only strict '>' counts (not >=), so exact threshold is excluded.

@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test ./... -count=1
+
+      - name: Run race detector
+        run: go test -race ./... -count=1
+
+      - name: Run deterministic simulation
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/simulator \
+            --input examples/players.csv \
+            --config examples/config.csv \
+            --output "$tmpdir/simulation.csv" \
+            --threshold 1500 \
+            --seed 12345
+          test -s "$tmpdir/simulation.csv"
+
+      - name: Run analytical calculation
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/simulator \
+            --input examples/players.csv \
+            --config examples/config.csv \
+            --output "$tmpdir/analytical.csv" \
+            --threshold 1500 \
+            --analytical
+          test -s "$tmpdir/analytical.csv"
+
+      - name: Run full-size fixture smoke test
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/simulator \
+            --input input_table.csv \
+            --config config_table.csv \
+            --output "$tmpdir/fixture-results.csv" \
+            --threshold 1500 \
+            --seed 12345 \
+            --workers 4
+          test -s "$tmpdir/fixture-results.csv"
+
+      - name: Generate and process load dataset
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/generate-players \
+            --count 10000 \
+            --seed 12345 \
+            --churn-rate 0.05 \
+            --output "$tmpdir/players.csv"
+          test "$(wc -l < "$tmpdir/players.csv")" -eq 10001
+
+          go run ./cmd/simulator \
+            --input "$tmpdir/players.csv" \
+            --config examples/config.csv \
+            --output "$tmpdir/load-results.csv" \
+            --threshold 1500 \
+            --seed 12345 \
+            --workers 4
+          test -s "$tmpdir/load-results.csv"

@@ -3,7 +3,7 @@ package aggregation
 import (
 	"testing"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 // Locks analytical mode to the same interaction count rule as simulation (floor, not fractional n).

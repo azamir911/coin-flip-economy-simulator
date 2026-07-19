@@ -4,7 +4,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"coinflip-sim/internal/domain"
+	"coin-flip-economy-simulator/internal/domain"
 )
 
 func TestSimulateOneInteraction_StopsOnFirstFailure(t *testing.T) {
