@@ -1,0 +1,80 @@
+name: Public history audit
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: github.head_ref == 'agent/audit-public-history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out complete history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Audit reachable history
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit
+
+          git log --all --reverse \
+            --date=iso-strict \
+            --format='%H%x09%P%x09%an%x09%ae%x09%aI%x09%cn%x09%ce%x09%cI%x09%s' \
+            > audit/commits.tsv
+
+          git for-each-ref \
+            --format='%(refname)%09%(objectname)' \
+            refs/heads refs/remotes refs/tags \
+            > audit/refs.tsv
+
+          git ls-tree -r --name-only HEAD > audit/current-tree.txt
+          git rev-list --all --objects > audit/reachable-objects.txt
+
+          pattern='scopely|assignment|take[- ]?home|home[- ]?assessment|submission|reviewer|coding challenge'
+
+          {
+            echo '=== Commit messages ==='
+            git log --all --regexp-ignore-case --extended-regexp --grep="$pattern" \
+              --format='%H%x09%s' || true
+
+            echo
+            echo '=== Historical paths ==='
+            git rev-list --all --objects | grep -Ei "$pattern" || true
+
+            echo
+            echo '=== Historical file contents ==='
+            while read -r commit; do
+              matches=$(git grep -I -n -E -i "$pattern" "$commit" -- . 2>/dev/null || true)
+              if [[ -n "$matches" ]]; then
+                printf '\n--- %s ---\n%s\n' "$commit" "$matches"
+              fi
+            done < <(git rev-list --all)
+          } > audit/sensitive-terms.txt
+
+          {
+            echo "commit_count=$(git rev-list --all --count)"
+            echo "main_count=$(git rev-list origin/main --count)"
+            echo "head=$(git rev-parse HEAD)"
+            echo "main=$(git rev-parse origin/main)"
+            echo "input_table_sha=$(git hash-object input_table.csv)"
+            echo "config_table_sha=$(git hash-object config_table.csv)"
+          } > audit/summary.txt
+
+          cat audit/summary.txt
+          cat audit/sensitive-terms.txt
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-history-audit
+          path: audit/
+          retention-days: 3
