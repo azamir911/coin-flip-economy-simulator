@@ -64,6 +64,18 @@ jobs:
             --analytical
           test -s "$tmpdir/analytical.csv"
 
+      - name: Run full-size fixture smoke test
+        run: |
+          tmpdir=$(mktemp -d)
+          go run ./cmd/simulator \
+            --input input_table.csv \
+            --config config_table.csv \
+            --output "$tmpdir/fixture-results.csv" \
+            --threshold 1500 \
+            --seed 12345 \
+            --workers 4
+          test -s "$tmpdir/fixture-results.csv"
+
       - name: Generate and process load dataset
         run: |
           tmpdir=$(mktemp -d)
