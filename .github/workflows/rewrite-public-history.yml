@@ -1,0 +1,192 @@
+name: Rewrite public history
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  rewrite:
+    if: github.head_ref == 'agent/rewrite-public-history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out complete history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install git-filter-repo
+        run: |
+          python3 -m pip install --user git-filter-repo
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Rewrite and verify history
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git fetch origin main --force
+          git checkout -B rewrite origin/main
+
+          original_count=$(git rev-list rewrite --count)
+          original_tree=$(git rev-parse 'rewrite^{tree}')
+          original_input=$(git rev-parse 'rewrite:input_table.csv')
+          original_config=$(git rev-parse 'rewrite:config_table.csv')
+
+          git log rewrite --reverse \
+            --format='%an%x09%ae%x09%aI%x09%cn%x09%ce%x09%cI' \
+            > /tmp/original-metadata.tsv
+          git rev-list --reverse --parents rewrite \
+            | awk '{ print NF - 1 }' \
+            > /tmp/original-parent-counts.txt
+
+          cat > /tmp/replacements.txt <<'EOF'
+          Canonical assignment format==>Canonical one-based format
+          Assignment keys==>One-based keys
+          reviewer-facing errors==>user-facing errors
+          assignment := isAssignmentStyle(kv)==>oneBased := usesOneBasedKeys(kv)
+          if assignment {==>if oneBased {
+          assignment format==>one-based format
+          Assignment format==>Canonical one-based format
+          isAssignmentStyle==>usesOneBasedKeys
+          default to assignment==>default to one-based keys
+          AssignmentFixtureThreeStagesExact==>CanonicalFixtureThreeStagesExact
+          AssignmentCanonicalHeader==>CanonicalHeader
+          assignment-provided CSV shape==>canonical one-based CSV shape
+          submission review==>regression testing
+          EOF
+          sed -i 's/^          //' /tmp/replacements.txt
+
+          cat > /tmp/message-callback.py <<'PY'
+          messages = {
+              '2374544f7970ad4d95fd58b375b1994743af89e4': 'Implement coin-flip economy simulator',
+              'cf8c1e9e529c47cfd8ea92cae31507785cb6af2a': 'Ignore packaged release archives',
+              '799fa0740205af3a159712b502657b833431768d': 'Add simulator tests and benchmarks',
+              'c1e7db3d0ce512e21ee1738c636dede55a28d372': 'Audit repository for public release',
+              'ee0c7cd2b4e49054859c8143bf5dc557acd237ca': 'Rewrite documentation for public release',
+              'ab6f71714629bf778ffa7bc49900ff3846af977a': 'Add synthetic player example',
+              '3be4265c1f6a8a8fe1d80fdbbcf4a4401540eb1e': 'Add synthetic simulation configuration',
+              'a87eb5d71897ad5a488802e0a920579fa3bb8814': 'Add continuous integration',
+              '760c57f7444a117b8f04b0f28d44c02a6a5d9a85': 'Add MIT license',
+              'b00d007d74a69b052c4878af8dcf2002d1ccda7a': 'Add synthetic player fixtures',
+              '6519eb3738ffc1d642d3ff3a7a7b0993d7e92c92': 'Add synthetic configuration fixture',
+              '7dab13f1280f51c3239af3aab5410cd5099a6b14': 'Finalize public release audit',
+              '9c51cbbc107afe346cb358a08584e4f0c79c3ac7': 'Normalize module and public terminology',
+              '72fac437cedd972bcdeef142d8f33cdf1f30a251': 'Prepare simulator for public release',
+              '5aa30341ccacdefcf5171b3a2fab665c3ce2349f': 'Add synthetic player generator',
+              'd86e059b193a39b90de4a7376d0cfb12127ef1a4': 'Test synthetic player generator',
+              'b32fd0102562d68c697b757684b52ab2fe0ebe3c': 'Document synthetic dataset generation',
+              'ce3414e104486093f92c3b64d8b700ecd9e296de': 'Ignore generated simulation data',
+              '12dd8e1d659931830a92f453e7f803d89f49e7ee': 'Validate generated load dataset',
+              '2361a45905548f8b58b0ccc6bbf24f24bbd4ba82': 'Validate synthetic data generation',
+              '4ebda422b459b5437c7886b41e4d2a527ad072ab': 'Finalize generator validation',
+              '529171f1d4b9b7e989b9a5c2e35fe5999c701c69': 'Restore original data fixtures',
+              'ae59f6541d8fdd159f19c1b5b82567a5e2c79ab0': 'Keep original data fixtures',
+              '43ee6b8c24fb3211bc8c0665aedbca09e077c197': 'Validate generator options before creating output',
+              'c3b897c092d11ec7018da9dcc480e53cb70e8b53': 'Clarify fixture and generated data usage',
+              '160f65f379f326e8e3d48d42fe6d72b21b3dc4ad': 'Validate original and synthetic fixtures in CI',
+              'cd37f44821fb00f73aaca20ae1581c3b2225d986': 'Clarify configuration indexing comments',
+              '93790f1449510986a4c4d60f9ba4fc04841452b6': 'Merge public release preparation',
+          }
+          original = commit.original_id.decode()
+          if original in messages:
+              commit.message = (messages[original] + '\n').encode()
+          PY
+          sed -i 's/^          //' /tmp/message-callback.py
+
+          git filter-repo --force \
+            --refs refs/heads/rewrite \
+            --path Scopely_Avishay_Zamir.zip \
+            --path .github/workflows/portfolio-audit.yml \
+            --path .github/workflows/prepare-release.yml \
+            --path .github/workflows/validate-generator.yml \
+            --path .github/workflows/restore-original-data.yml \
+            --invert-paths \
+            --replace-text /tmp/replacements.txt \
+            --commit-callback "$(cat /tmp/message-callback.py)" \
+            --prune-empty never \
+            --prune-degenerate never
+
+          rewritten_count=$(git rev-list rewrite --count)
+          rewritten_tree=$(git rev-parse 'rewrite^{tree}')
+          rewritten_input=$(git rev-parse 'rewrite:input_table.csv')
+          rewritten_config=$(git rev-parse 'rewrite:config_table.csv')
+
+          test "$rewritten_count" = "$original_count"
+          test "$rewritten_tree" = "$original_tree"
+          test "$rewritten_input" = "$original_input"
+          test "$rewritten_config" = "$original_config"
+
+          git log rewrite --reverse \
+            --format='%an%x09%ae%x09%aI%x09%cn%x09%ce%x09%cI' \
+            > /tmp/rewritten-metadata.tsv
+          git rev-list --reverse --parents rewrite \
+            | awk '{ print NF - 1 }' \
+            > /tmp/rewritten-parent-counts.txt
+
+          diff -u /tmp/original-metadata.tsv /tmp/rewritten-metadata.tsv
+          diff -u /tmp/original-parent-counts.txt /tmp/rewritten-parent-counts.txt
+
+          forbidden='scopely|assignment|take[- ]?home|home[- ]?assessment|submission|reviewer|coding challenge'
+
+          test -z "$(git log rewrite --regexp-ignore-case --extended-regexp --grep="$forbidden" --format='%H %s')"
+          test -z "$(git rev-list rewrite --objects | grep -Ei 'Scopely_Avishay_Zamir\.zip|portfolio-audit\.yml|prepare-release\.yml|validate-generator\.yml|restore-original-data\.yml' || true)"
+
+          while read -r commit; do
+            if git grep -I -n -E -i "$forbidden" "$commit" -- . >/tmp/forbidden.txt 2>/dev/null; then
+              cat /tmp/forbidden.txt
+              exit 1
+            fi
+          done < <(git rev-list rewrite)
+
+          test "$(head -n 1 input_table.csv)" = 'user_id,rolls_sink,avg_multiplier,about_to_churn'
+          test "$(head -n 1 config_table.csv)" = 'Input,Value'
+          test "$(head -n 1 go.mod)" = 'module coin-flip-economy-simulator'
+
+          gofmt_output=$(gofmt -l .)
+          test -z "$gofmt_output"
+          go vet ./...
+          go test ./... -count=1
+          go test -race ./... -count=1
+
+          tmpdir=$(mktemp -d)
+          go run ./cmd/simulator \
+            --input input_table.csv \
+            --config config_table.csv \
+            --output "$tmpdir/original-fixtures.csv" \
+            --threshold 1500 \
+            --seed 12345 \
+            --workers 4
+          test -s "$tmpdir/original-fixtures.csv"
+
+          go run ./cmd/generate-players \
+            --count 10000 \
+            --seed 12345 \
+            --churn-rate 0.05 \
+            --output "$tmpdir/generated-players.csv"
+          test "$(wc -l < "$tmpdir/generated-players.csv")" -eq 10001
+
+          go run ./cmd/simulator \
+            --input "$tmpdir/generated-players.csv" \
+            --config examples/config.csv \
+            --output "$tmpdir/generated-results.csv" \
+            --threshold 1500 \
+            --seed 12345 \
+            --workers 4
+          test -s "$tmpdir/generated-results.csv"
+
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git push origin +refs/heads/rewrite:refs/heads/agent/public-history-clean
+
+          echo "original_count=$original_count"
+          echo "rewritten_count=$rewritten_count"
+          echo "original_tree=$original_tree"
+          echo "rewritten_tree=$rewritten_tree"
+          echo "input_table_sha=$rewritten_input"
+          echo "config_table_sha=$rewritten_config"
+          echo "output_sha=$(git rev-parse rewrite)"
