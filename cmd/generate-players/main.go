@@ -23,6 +23,16 @@ type options struct {
 	ChurnRate float64
 }
 
+func (o options) validate() error {
+	if o.Count <= 0 {
+		return errors.New("count must be greater than zero")
+	}
+	if o.ChurnRate < 0 || o.ChurnRate > 1 {
+		return errors.New("churn-rate must be between 0 and 1")
+	}
+	return nil
+}
+
 func main() {
 	count := flag.Int("count", 10_000, "number of synthetic players to generate")
 	seed := flag.Uint64("seed", defaultSeed, "deterministic RNG seed")
@@ -30,23 +40,27 @@ func main() {
 	output := flag.String("output", "generated_players.csv", "output CSV path")
 	flag.Parse()
 
+	opts := options{Count: *count, Seed: *seed, ChurnRate: *churnRate}
+	if err := opts.validate(); err != nil {
+		fatal(err)
+	}
+
 	file, err := os.Create(*output)
 	if err != nil {
 		fatal(err)
 	}
-	defer file.Close()
-
-	if err := generate(file, options{Count: *count, Seed: *seed, ChurnRate: *churnRate}); err != nil {
+	if err := generate(file, opts); err != nil {
+		_ = file.Close()
 		fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		fatal(fmt.Errorf("close output: %w", err))
 	}
 }
 
 func generate(w io.Writer, opts options) error {
-	if opts.Count <= 0 {
-		return errors.New("count must be greater than zero")
-	}
-	if opts.ChurnRate < 0 || opts.ChurnRate > 1 {
-		return errors.New("churn-rate must be between 0 and 1")
+	if err := opts.validate(); err != nil {
+		return err
 	}
 
 	writer := csv.NewWriter(w)
