@@ -50,7 +50,7 @@ go build -o simulator ./cmd/simulator
 
 ## Generate synthetic players
 
-Create a reproducible dataset for load testing without committing large fixtures:
+Create a reproducible dataset for load testing without committing large generated fixtures:
 
 ```bash
 go run ./cmd/generate-players \
@@ -80,7 +80,7 @@ go run ./cmd/simulator \
   --workers 4
 ```
 
-Generated CSV files are ignored by Git through the `output_results.csv` convention and should be treated as disposable test data.
+Root-level files matching `generated_*.csv` or `*_results.csv` are ignored by Git and should be treated as disposable generated data.
 
 ## Execution model
 
@@ -129,7 +129,7 @@ The canonical one-based keys are:
 
 Probabilities may be decimals in `[0, 1]` or percentages such as `60%`. A legacy zero-based format remains supported for compatibility.
 
-All files under `examples/` contain synthetic demonstration data.
+The repository keeps `input_table.csv` and `config_table.csv` as the original full-size test fixtures. Files under `examples/` are small synthetic demonstration fixtures, and `generate-players` can create arbitrary synthetic populations for load testing.
 
 ## Simulator CLI flags
 
@@ -167,4 +167,4 @@ go test -race ./...
 go test -bench=. -benchmem ./internal/simulation
 ```
 
-The interaction hot path reuses scratch storage and is covered by deterministic tests, analytical property tests, concurrency validation, generator tests, and end-to-end CLI tests.
+The interaction hot path reuses scratch storage and is covered by deterministic tests, analytical property tests, concurrency validation, generator tests, full-size fixture smoke tests, and end-to-end CLI tests.
