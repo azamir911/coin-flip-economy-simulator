@@ -14,7 +14,8 @@ import (
 // Load reads two-column CSV. Canonical one-based format uses headers Input and Value (case-insensitive,
 // whitespace-tolerant). Legacy headers key,value are still accepted.
 //
-// One-based keys are 1-based in the file (p_success_1 … p_success_N, points_success_1 … points_success_N).
+// Canonical configuration keys use 1-based indices in the file
+// (p_success_1 … p_success_N, points_success_1 … points_success_N).
 // They are mapped to the internal 0-based slices PSuccess[i] / Points[i] for engine depth i (flip index i).
 func Load(r io.Reader) (domain.SimulationConfig, error) {
 	cr := csv.NewReader(r)
@@ -132,8 +133,9 @@ func Load(r io.Reader) (domain.SimulationConfig, error) {
 	return cfg, nil
 }
 
-// usesOneBasedKeys prefers the one-based format when points_success_* is used; otherwise legacy if
-// p_success_0 or points_0 appears; else default to one-based keys (1-based keys without legacy anchors).
+// usesOneBasedKeys prefers the canonical one-based format when points_success_* is used.
+// It selects the legacy zero-based format when p_success_0 or points_0 is present,
+// and otherwise defaults to the canonical format.
 func usesOneBasedKeys(kv map[string]string) bool {
 	if _, ok := kv["points_success_1"]; ok {
 		return true
