@@ -1,0 +1,44 @@
+name: Report clean history
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: github.head_ref == 'agent/audit-public-history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read verified clean branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin agent/public-history-clean --force
+          ref=FETCH_HEAD
+          mkdir -p clean-report
+          {
+            echo "sha=$(git rev-parse "$ref")"
+            echo "commit_count=$(git rev-list "$ref" --count)"
+            echo "tree=$(git rev-parse "$ref^{tree}")"
+            echo "input_table_sha=$(git rev-parse "$ref:input_table.csv")"
+            echo "config_table_sha=$(git rev-parse "$ref:config_table.csv")"
+            echo "module=$(git show "$ref:go.mod" | head -n 1)"
+          } | tee clean-report/report.txt
+
+      - name: Upload clean history report
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-history-report
+          path: clean-report/report.txt
+          retention-days: 3
